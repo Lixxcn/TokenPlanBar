@@ -1,0 +1,977 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="TokenPlanBar 的代码架构与刷新流程可视化说明">
+<title>TokenPlanBar · 代码架构与流程</title>
+<style>
+:root {
+  --bg: #f4f1ea;
+  --panel: #fbfaf7;
+  --paper: #fffdf8;
+  --ink: #1f262c;
+  --muted: #5b646c;
+  --faint: #888b88;
+  --line: #d9d2c5;
+  --line-strong: #b9b1a2;
+  --accent: #235a9f;
+  --accent-strong: #173f73;
+  --accent-soft: #e7eef7;
+  --green: #2f7d4f;
+  --orange: #a85d14;
+  --red: #a52a21;
+  --serif: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.wrap { width: min(1180px, calc(100% - 48px)); margin-inline: auto; }
+::selection { background: #cfe0f5; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+h1, h2, h3 { text-wrap: balance; }
+code {
+  font-family: var(--mono);
+  font-size: .86em;
+  background: rgba(35, 90, 159, .07);
+  border: 1px solid rgba(35, 90, 159, .11);
+  border-radius: 4px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+.skip {
+  position: absolute; left: -999px; top: 0;
+  background: var(--ink); color: var(--paper); padding: 8px 14px; z-index: 99;
+}
+.skip:focus { left: 12px; top: 12px; }
+
+/* ---------- hero ---------- */
+.hero { padding: 70px 0 42px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(280px, .68fr); gap: 56px; align-items: end; }
+.eyebrow {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--muted); margin: 0 0 22px;
+}
+.eyebrow::before { content: ""; width: 28px; height: 1px; background: var(--ink); }
+h1 {
+  font-family: var(--serif); font-weight: 700;
+  font-size: clamp(40px, 5.1vw, 66px); line-height: 1.14; letter-spacing: .01em;
+  margin: 0 0 22px; color: #172129;
+}
+.lede { font-size: 17px; color: var(--muted); max-width: 650px; margin: 0 0 30px; }
+.facts { list-style: none; display: flex; flex-wrap: wrap; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.facts li { padding: 14px 26px 0 0; margin-right: 26px; border-right: 1px solid var(--line); }
+.facts li:last-child { border-right: 0; margin-right: 0; padding-right: 0; }
+.facts b { display: block; font-family: var(--serif); font-weight: 700; font-size: 26px; line-height: 1.15; }
+.facts span { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+.specimen { padding-bottom: 4px; }
+.menubar-mock {
+  display: flex; align-items: center; gap: 13px;
+  background: #eae5da; border: 1px solid var(--line); border-radius: 9px;
+  padding: 10px 14px; font-size: 12.5px; color: #394249;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.menubar-mock .left { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menubar-mock .spacer { flex: 1; }
+.menubar-mock .tp {
+  background: var(--ink); color: #fffdf8; font-family: var(--mono); font-weight: 600;
+  padding: 2px 9px; border-radius: 5px; letter-spacing: .02em; white-space: nowrap;
+}
+.menubar-mock .clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.specimen-cap { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; line-height: 1.6; }
+
+/* ---------- toc ---------- */
+.toc {
+  position: sticky; top: 0; z-index: 20;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  background: rgba(244, 241, 234, .93); backdrop-filter: blur(8px);
+}
+.toc .wrap { display: flex; align-items: center; gap: 24px; overflow-x: auto; padding: 10px 0; white-space: nowrap; font-size: 13px; scrollbar-width: none; }
+.toc .wrap::-webkit-scrollbar { display: none; }
+.toc .label { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; color: var(--faint); }
+.toc a { color: var(--muted); text-decoration: none; }
+.toc a:hover, .toc a:focus-visible { color: var(--accent); }
+
+/* ---------- sections ---------- */
+.section { padding: 62px 0 72px; border-bottom: 1px solid var(--line); scroll-margin-top: 44px; }
+.section-head { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 16px; margin-bottom: 28px; }
+.section-index { font-family: var(--serif); font-size: 34px; font-weight: 700; line-height: 1; color: var(--line-strong); padding-top: 18px; }
+.kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+h2 { font-family: var(--serif); font-size: clamp(27px, 3vw, 38px); line-height: 1.25; margin: 0; letter-spacing: .01em; }
+.section-lede { color: var(--muted); font-size: 15px; margin: 10px 0 0; max-width: 820px; }
+.hint { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
+.hint .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
+
+/* ---------- architecture diagram ---------- */
+.diagram-panel {
+  margin: 0 0 22px; border: 1px solid var(--line); background: var(--panel);
+  border-radius: 14px; padding: 18px 18px 12px;
+}
+.diagram-scroll { overflow-x: auto; }
+.diagram-scroll svg { display: block; width: 100%; max-width: 100%; height: auto; }
+.scroll-note { display: none; font-size: 12px; color: var(--faint); margin: 0 0 8px; }
+figcaption { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+
+.arch { font-family: var(--sans); }
+.arch text { user-select: none; -webkit-user-select: none; }
+.arch .node { cursor: pointer; outline: none; transition: opacity .2s ease; }
+.arch .node .body { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.2; transition: fill .18s ease, stroke .18s ease, stroke-width .18s ease; }
+.arch .node:hover .body { stroke: var(--accent); }
+.arch .node:focus-visible .body { stroke: var(--accent); stroke-width: 2.4; }
+.arch .node.external .body { fill: #f7f2e7; stroke-dasharray: 5 4; }
+.arch .node.is-active .body { fill: #f1f6fc; stroke: var(--accent); stroke-width: 2.4; }
+.arch .node.is-related .body { stroke: #8fa9cc; }
+.arch.is-focused .node:not(.is-active):not(.is-related) { opacity: .36; }
+.arch .node-title { font-size: 16px; font-weight: 650; fill: var(--ink); }
+.arch .node-sub { font-size: 12.5px; fill: var(--muted); }
+.arch .chip { fill: var(--ink); }
+.arch .chip-text { fill: #fffdf8; font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+.arch .edge .line { fill: none; stroke: #96928a; stroke-width: 1.5; marker-end: url(#arrow-ink); transition: stroke .18s ease, stroke-width .18s ease, opacity .18s ease; }
+.arch .edge.bi .line { marker-start: url(#arrow-ink); }
+.arch .edge.is-active .line { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arrow-accent); }
+.arch .edge.bi.is-active .line { marker-start: url(#arrow-accent); }
+.arch .edge .elabel { font-size: 11.5px; fill: #6c685f; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; transition: fill .18s ease; }
+.arch .edge.is-active .elabel { fill: var(--accent); }
+.arch .edge.is-dim { opacity: .2; }
+
+.node-detail {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 20px 44px;
+  border-top: 1px solid var(--line); padding-top: 20px;
+}
+.detail-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--faint); margin: 0 0 7px; }
+.node-detail h3 { font-family: var(--serif); font-size: 23px; line-height: 1.35; margin: 0 0 8px; }
+.node-detail p { margin: 0; color: var(--muted); font-size: 14.6px; max-width: 640px; }
+.detail-file {
+  display: inline-block; font-family: var(--mono); font-size: 12px; color: var(--ink);
+  background: rgba(35, 90, 159, .06); border: 1px solid rgba(35, 90, 159, .12);
+  border-radius: 6px; padding: 6px 9px; margin: 0 0 11px; word-break: break-word;
+}
+.detail-points { margin: 0; padding-left: 17px; font-size: 13.8px; color: var(--muted); }
+.detail-points li { margin-bottom: 3px; }
+
+/* ---------- steps ---------- */
+.steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.step { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.step-num { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--accent); padding-top: 5px; }
+.step h3 { font-family: var(--serif); font-size: 21px; line-height: 1.38; margin: 0 0 6px; }
+.step p { margin: 0; color: var(--muted); font-size: 14.8px; max-width: 900px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tags span { font-family: var(--mono); font-size: 11px; color: #555d63; border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; background: rgba(255, 255, 255, .35); }
+
+/* ---------- tables ---------- */
+.table-scroll { overflow-x: auto; border-top: 1px solid var(--line-strong); }
+table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink); letter-spacing: .02em; padding: 11px 18px 11px 0; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+td { vertical-align: top; padding: 13px 18px 13px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+td:first-child { color: var(--ink); font-weight: 550; }
+tr:last-child td { border-bottom: 0; }
+.col-narrow { width: 86px; }
+.col-mid { width: 24%; }
+.tbl-note { font-size: 12.5px; color: var(--faint); margin: 10px 0 0; }
+
+/* ---------- decisions ---------- */
+.decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; border-top: 1px solid var(--line); }
+.decision { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; padding: 21px 0 23px; border-bottom: 1px solid var(--line); }
+.decision .no { font-family: var(--mono); font-size: 11.5px; color: var(--accent); padding-top: 6px; }
+.decision h3 { font-family: var(--serif); font-size: 20px; line-height: 1.42; margin: 0 0 6px; }
+.decision p { margin: 0; color: var(--muted); font-size: 14.3px; }
+
+/* ---------- build ---------- */
+.build-note { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 48px; margin-top: 22px; color: var(--muted); font-size: 14.5px; }
+.build-note p { margin: 0; }
+.build-note strong { color: var(--ink); font-weight: 600; }
+.read-order { margin: 18px 0 0; font-size: 13.5px; color: var(--muted); }
+.read-order strong { color: var(--ink); font-weight: 600; }
+
+/* ---------- footer ---------- */
+.footer { padding: 28px 0 42px; color: var(--faint); font-size: 12.5px; }
+.footer .wrap { display: flex; justify-content: space-between; gap: 10px 24px; flex-wrap: wrap; }
+.footer p { margin: 0; }
+
+@media (max-width: 980px) {
+  .hero-grid { grid-template-columns: 1fr; gap: 30px; }
+  .specimen { max-width: 460px; }
+  .decisions { grid-template-columns: 1fr; }
+  .node-detail { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .wrap { width: calc(100% - 32px); }
+  .hero { padding: 44px 0 30px; }
+  .hero h1 br { display: none; }
+  .facts li { padding-right: 16px; margin-right: 16px; }
+  .facts b { font-size: 22px; }
+  .toc .wrap { gap: 18px; }
+  .section { padding: 48px 0 56px; }
+  .section-head { grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; }
+  .section-index { font-size: 25px; padding-top: 13px; }
+  .hint { margin-bottom: 8px; }
+  .diagram-panel { padding: 12px 12px 10px; border-radius: 10px; }
+  .diagram-scroll svg { min-width: 980px; }
+  .scroll-note { display: block; }
+  .step { grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 18px 0; }
+  .step h3 { font-size: 19px; }
+  .build-note { grid-template-columns: 1fr; }
+  .footer .wrap { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">TokenPlanBar / 架构说明</p>
+      <h1>一个菜单栏小工具<br>是怎么转起来的</h1>
+      <p class="lede">Swift + SwiftUI 写的原生 macOS 菜单栏 App：一个进程负责界面与调度，一个子进程负责取数。没有 Xcode 工程，没有第三方依赖。</p>
+      <ul class="facts" aria-label="项目概况">
+        <li><b>1130</b><span>行 Swift</span></li>
+        <li><b>8</b><span>个源文件</span></li>
+        <li><b>1</b><span>条 CLI 命令</span></li>
+        <li><b>10 min</b><span>轮询间隔</span></li>
+      </ul>
+    </div>
+    <aside class="specimen" aria-label="菜单栏外观示意">
+      <div class="menubar-mock" aria-hidden="true">
+        <span class="left">Finder　文件　编辑　显示</span>
+        <span class="spacer"></span>
+        <span class="tp">TP 23%</span>
+        <span class="clock">23:41</span>
+      </div>
+      <p class="specimen-cap">菜单栏里实际看到的样子：整数百分比。点开后，面板里显示一位小数（22.7%）。</p>
+    </aside>
+  </div>
+</header>
+
+<nav class="toc" aria-label="本页目录">
+  <div class="wrap">
+    <span class="label">目录</span>
+    <a href="#overview">01 架构总览</a>
+    <a href="#flow">02 刷新流程</a>
+    <a href="#edge-cases">03 失败与边界</a>
+    <a href="#decisions">04 设计取舍</a>
+    <a href="#build">05 构建与发布</a>
+    <a href="#files">06 文件地图</a>
+  </div>
+</nav>
+
+<main id="main">
+  <section class="section wrap" id="overview" aria-labelledby="overview-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">01</div>
+      <div>
+        <p class="kicker">架构总览</p>
+        <h2 id="overview-title">界面、状态、取数：三层加一圈副作用</h2>
+        <p class="section-lede">主链路只有一条：界面 ← 状态 ← 解析 ← CLI ← qianwen 子进程。通知、自启、UserDefaults 都挂在状态与启动路径旁边，不参与取数。</p>
+      </div>
+    </header>
+
+    <p class="hint"><span class="dot"></span>点击或回车图中的任意模块，下方面板会显示它的职责、代码位置与实现要点。<span class="scroll-note">小屏幕请左右滑动查看完整架构图。</span></p>
+
+    <figure class="diagram-panel">
+      <div class="diagram-scroll">
+        <svg id="arch" class="arch" viewBox="0 0 1200 640" role="group" aria-labelledby="arch-title arch-desc">
+          <title id="arch-title">TokenPlanBar 运行时架构图</title>
+          <desc id="arch-desc">菜单栏界面与 UsageStore 双向绑定。UsageStore 调用 QianwenCLI 执行 qianwen CLI，再由 SnapshotBuilder 解析 JSON 生成快照。UsageStore 还驱动通知并记录 lastNotifiedLevel。LaunchAgent 在登录时启动 App。各模块可点击查看详情。</desc>
+          <defs>
+            <marker id="arrow-ink" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="#96928a"></path>
+            </marker>
+            <marker id="arrow-accent" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="#235a9f"></path>
+            </marker>
+          </defs>
+
+          <g class="edges">
+            <g class="edge bi" data-from="ui" data-to="store">
+              <path class="line" d="M220 144 V192"></path>
+              <text class="elabel" x="232" y="163">snapshot / 标题</text>
+              <text class="elabel" x="232" y="183">refreshIfStale()</text>
+            </g>
+            <g class="edge bi" data-from="store" data-to="defaults">
+              <path class="line" d="M220 350 V392"></path>
+              <text class="elabel" x="232" y="376">lastNotifiedLevel</text>
+            </g>
+            <g class="edge" data-from="store" data-to="cli">
+              <path class="line" d="M400 326 H470 V420 H492"></path>
+              <text class="elabel" x="478" y="340">Process 调用</text>
+            </g>
+            <g class="edge bi" data-from="cli" data-to="external">
+              <path class="line" d="M640 488 V522"></path>
+              <text class="elabel" x="652" y="508">子进程 · JSON stdout</text>
+            </g>
+            <g class="edge" data-from="cli" data-to="parser">
+              <path class="line" d="M788 420 H872"></path>
+              <text class="elabel" x="830" y="409" text-anchor="middle">stdout JSON</text>
+            </g>
+            <g class="edge" data-from="parser" data-to="store">
+              <path class="line" d="M1020 352 V300 H408"></path>
+              <text class="elabel" x="714" y="291" text-anchor="middle">TokenPlanSnapshot</text>
+            </g>
+            <g class="edge" data-from="store" data-to="notifications">
+              <path class="line" d="M400 226 H440 V100 H872"></path>
+              <text class="elabel" x="660" y="90" text-anchor="middle">≥ 80% 或 ≥ 95%</text>
+            </g>
+            <g class="edge" data-from="launchagent" data-to="ui">
+              <path class="line" d="M880 190 H840 V20 H220 V32"></path>
+              <text class="elabel" x="530" y="13" text-anchor="middle">RunAtLoad · 登录时启动 App</text>
+            </g>
+          </g>
+
+          <g class="nodes">
+            <g class="node" data-node="ui" tabindex="0" role="button" aria-pressed="false" aria-label="MenuBarExtra 与面板，点击查看职责">
+              <rect class="body" x="40" y="40" width="360" height="96" rx="12"></rect>
+              <text class="node-title" x="62" y="68">展示层 · MenuBarExtra</text>
+              <rect class="chip" x="62" y="82" width="70" height="23" rx="11.5"></rect>
+              <text class="chip-text" x="97" y="98" text-anchor="middle">TP 23%</text>
+              <text class="node-sub" x="142" y="98">菜单栏标题，随刷新更新</text>
+              <text class="node-sub" x="62" y="123">点开面板：百分比 · 进度条 · 日期 · 开关</text>
+            </g>
+
+            <g class="node" data-node="store" tabindex="0" role="button" aria-pressed="false" aria-label="UsageStore，点击查看职责">
+              <rect class="body" x="40" y="200" width="360" height="142" rx="12"></rect>
+              <text class="node-title" x="62" y="230">状态与调度 · UsageStore</text>
+              <text class="node-sub" x="62" y="254">snapshot · errorMessage · isRefreshing</text>
+              <text class="node-sub" x="62" y="276">启动刷新，之后每 10 分钟 Task.sleep</text>
+              <text class="node-sub" x="62" y="298">打开面板时，距上次尝试 ≥ 60 秒才补刷</text>
+              <text class="node-sub" x="62" y="320">失败保留旧快照，把错误文案带进面板</text>
+            </g>
+
+            <g class="node" data-node="defaults" tabindex="0" role="button" aria-pressed="false" aria-label="UserDefaults，点击查看职责">
+              <rect class="body" x="40" y="400" width="360" height="64" rx="12"></rect>
+              <text class="node-title" x="62" y="425" style="font-size: 15px">UserDefaults · lastNotifiedLevel</text>
+              <text class="node-sub" x="62" y="448">记录已提醒档位；新周期回落时归零</text>
+            </g>
+
+            <g class="node" data-node="notifications" tabindex="0" role="button" aria-pressed="false" aria-label="通知模块，点击查看职责">
+              <rect class="body" x="880" y="40" width="280" height="104" rx="12"></rect>
+              <text class="node-title" x="902" y="70">副作用 · 通知</text>
+              <text class="node-sub" x="902" y="94">NotificationManager</text>
+              <text class="node-sub" x="902" y="114">80% / 95% 两档；已授权才发送</text>
+              <text class="node-sub" x="902" y="132">同档只提醒一次，回落后重置</text>
+            </g>
+
+            <g class="node" data-node="launchagent" tabindex="0" role="button" aria-pressed="false" aria-label="LaunchAgent 登录自启，点击查看职责">
+              <rect class="body" x="880" y="166" width="280" height="92" rx="12"></rect>
+              <text class="node-title" x="902" y="196">自启 · LaunchAgent</text>
+              <text class="node-sub" x="902" y="222">RunAtLoad → launchd 启动 App</text>
+              <text class="node-sub" x="902" y="244">plist：com.lixx.TokenPlanBar</text>
+            </g>
+
+            <g class="node" data-node="cli" tabindex="0" role="button" aria-pressed="false" aria-label="QianwenCLI 取数，点击查看职责">
+              <rect class="body" x="500" y="360" width="280" height="120" rx="12"></rect>
+              <text class="node-title" x="522" y="392">取数 · QianwenCLI</text>
+              <text class="node-sub" x="522" y="418">locate()：PATH、Homebrew、nvm…</text>
+              <text class="node-sub" x="522" y="440">Process + 双管道；60 秒超时</text>
+              <text class="node-sub" x="522" y="462">退出码 2 → notLoggedIn</text>
+            </g>
+
+            <g class="node" data-node="parser" tabindex="0" role="button" aria-pressed="false" aria-label="SnapshotBuilder 解析，点击查看职责">
+              <rect class="body" x="880" y="360" width="280" height="120" rx="12"></rect>
+              <text class="node-title" x="902" y="392">解析 · SnapshotBuilder</text>
+              <text class="node-sub" x="902" y="418">JSONSerialization → 字典</text>
+              <text class="node-sub" x="902" y="440">individual → team → 旧结构</text>
+              <text class="node-sub" x="902" y="462">百分比 / 重置时间 / 到期日</text>
+            </g>
+
+            <g class="node external" data-node="external" tabindex="0" role="button" aria-pressed="false" aria-label="qianwen CLI 外部进程，点击查看职责">
+              <rect class="body" x="500" y="530" width="280" height="84" rx="12"></rect>
+              <text class="node-title" x="522" y="560">外部 · qianwen CLI</text>
+              <text class="node-sub" x="522" y="584">OAuth 会话保存在 Keychain</text>
+              <text class="node-sub" x="522" y="603">请求千问云端 → 返回 JSON</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        <span>图 1 · 运行时架构。实线框是 App 内的代码，虚线框是 App 之外、由 CLI 管理的部分。</span>
+        <span>粗线 = 当前选中模块相关的边</span>
+      </figcaption>
+    </figure>
+
+    <div class="node-detail" id="node-detail" aria-live="polite">
+      <div>
+        <p class="detail-label">正在查看 · <span data-detail-label>UsageStore</span></p>
+        <h3 data-detail-title>UsageStore</h3>
+        <p data-detail-desc>点击上方架构图中的任意模块查看详细信息。</p>
+      </div>
+      <div>
+        <p class="detail-label">代码位置</p>
+        <p class="detail-file" data-detail-file>Sources/TokenPlanBar/UsageStore.swift</p>
+        <ul class="detail-points" data-detail-points>
+          <li>@MainActor ObservableObject 单例，@Published 属性驱动界面</li>
+          <li>start() 做首次刷新并启动 10 分钟循环；refresh() 负责单次刷新</li>
+          <li>失败只写 errorMessage，不清空已有 snapshot</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section wrap" id="flow" aria-labelledby="flow-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">02</div>
+      <div>
+        <p class="kicker">一次刷新</p>
+        <h2 id="flow-title">从 launchd 拉起 App，到菜单栏变成 TP 23%</h2>
+        <p class="section-lede">把 <code>UsageStore.load()</code> 展开成一条时间线。第 03 步到第 09 步每 10 分钟循环一次。</p>
+      </div>
+    </header>
+
+    <ol class="steps">
+      <li class="step">
+        <div class="step-num">01</div>
+        <div>
+          <h3>登录后，launchd 把 App 拉起来</h3>
+          <p>LaunchAgent 以 <code>RunAtLoad</code> 启动 <code>TokenPlanBar.app</code> 内的可执行文件。它本质上是一个 <code>LSUIElement</code> 应用：不出现 Dock 图标，只在菜单栏放一个状态项。</p>
+          <div class="tags"><span>main.swift</span><span>com.lixx.TokenPlanBar.plist</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">02</div>
+        <div>
+          <h3>App 就绪，先挂上状态</h3>
+          <p><code>TokenPlanApp</code> 建出 <code>MenuBarExtra</code>，标题绑定 <code>store.menuBarTitle</code>，此时显示 <code>TP …</code>。<code>AppDelegate.applicationDidFinishLaunching</code> 调用 <code>UsageStore.shared.start()</code>；同时 <code>NotificationManager.setup()</code> 只查询通知权限状态，不主动弹窗。</p>
+          <div class="tags"><span>App.swift</span><span>UsageStore.swift</span><span>Notifications.swift</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">03</div>
+        <div>
+          <h3>立即刷新一次</h3>
+          <p><code>start()</code> 调 <code>refresh()</code>：<code>isRefreshing</code> 置为 true，记录 <code>lastAttempt</code>，然后在 <code>Task</code> 里 <code>await UsageStore.load()</code>。同一时间只允许一个刷新任务，重复触发会直接返回。</p>
+          <div class="tags"><span>UsageStore.swift</span><span>refresh()</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">04</div>
+        <div>
+          <h3>找到 qianwen，执行那一条命令</h3>
+          <p><code>QianwenCLI.locate()</code> 依次检查 <code>QIANWEN_CLI</code>、<code>PATH</code>、<code>/opt/homebrew/bin</code>、<code>~/.local/bin</code>、nvm / volta / asdf / mise / fnm 等位置；本机命中 <code>/opt/homebrew/bin/qianwen</code>。<code>run()</code> 用 <code>Process</code> 执行 <code>subscription tokenplan status --format json</code>，两个管道并发读取 stdout / stderr，最多等 60 秒，超时就 <code>terminate()</code>。</p>
+          <div class="tags"><span>QianwenCLI.swift</span><span>locate()</span><span>run(_:timeout:)</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">05</div>
+        <div>
+          <h3>子进程去拿真实数据</h3>
+          <p>qianwen CLI 从 Keychain 取出 OAuth 会话，向千问云端查询订阅与用量，返回一段 JSON，同时包含 <code>individual</code> 和 <code>team</code> 两个区块。TokenPlanBar 不接触凭据，也不发自己的网络请求。</p>
+          <div class="tags"><span>外部进程</span><span>Keychain</span><span>HTTPS</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">06</div>
+        <div>
+          <h3>把 JSON 解析成一份快照</h3>
+          <p><code>SnapshotBuilder.build()</code> 优先读 <code>individual</code>：<code>usedPct</code> 和 <code>remainingPct</code> 来自 <code>monthlyCredits</code>（缺失时退回 <code>tiers</code>），重置时间取 <code>resetTime</code>，套餐到期取 <code>period.end</code>，自动续费取 <code>autoRenew.enabled</code>。日期解析后转成本地可读字符串，最终产出 <code>TokenPlanSnapshot</code>。</p>
+          <div class="tags"><span>Models.swift</span><span>SnapshotBuilder.build</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">07</div>
+        <div>
+          <h3>回填状态，界面自动重绘</h3>
+          <p>成功时把 snapshot 写入 <code>@Published</code>，清空 <code>errorMessage</code>，日志记下 <code>usedPercent</code> 与 <code>menuBarTitle</code>。菜单栏变成 <code>TP 23%</code>，面板数字变成 <code>22.7%</code>。失败时保留旧 snapshot，只更新 <code>errorMessage</code>；一次都没成功过时菜单栏显示 <code>TP !</code>。</p>
+          <div class="tags"><span>UsageStore.swift</span><span>UsagePopoverView.swift</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">08</div>
+        <div>
+          <h3>检查要不要发提醒</h3>
+          <p><code>evaluateNotificationsIfNeeded()</code> 把 <code>usedPercent</code> 映射到 0 / 80 / 95 三档。只有档位高于 <code>lastNotifiedLevel</code>、并且系统已授权时才发通知，然后把档位写回 UserDefaults；用量回落到更低档位（新周期、加量）时把档位归零。未授权时不写档位，等授权后下一次评估补发。</p>
+          <div class="tags"><span>Notifications.swift</span><span>UserDefaults</span><span>80% / 95%</span></div>
+        </div>
+      </li>
+      <li class="step">
+        <div class="step-num">09</div>
+        <div>
+          <h3>等 10 分钟，或者被用户叫醒</h3>
+          <p><code>Task.sleep</code> 睡 600 秒后回到第 03 步。打开面板时 <code>onAppear</code> 调 <code>refreshIfStale()</code>：距上次尝试不足 60 秒就跳过；点刷新按钮不受这个限制。点「退出」只是 <code>terminate</code>，LaunchAgent 还在，下次登录仍会启动。</p>
+          <div class="tags"><span>UsageStore.swift</span><span>UsagePopoverView.swift</span><span>refreshIfStale()</span></div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section wrap" id="edge-cases" aria-labelledby="edge-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">03</div>
+      <div>
+        <p class="kicker">失败与边界</p>
+        <h2 id="edge-title">出错时它不会崩，也不会编数据</h2>
+        <p class="section-lede">错误分两层：<code>FetchError</code> 负责把 CLI 的退出码和 stderr 翻译成人话；界面负责保留旧快照、把新错误摆在下面。</p>
+      </div>
+    </header>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>情况</th><th>代码里的处理</th><th>你在面板上看到</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>找不到 qianwen</td>
+            <td><code>locate()</code> 返回 nil → <code>FetchError.cliNotFound</code></td>
+            <td>提示确认安装，或设置 <code>QIANWEN_CLI</code> 指向完整路径</td>
+          </tr>
+          <tr>
+            <td>登录过期（退出码 2）</td>
+            <td><code>FetchError.from(result:)</code> 固定映射为 <code>notLoggedIn</code></td>
+            <td>提示到终端运行 <code>qianwen auth login</code>，完成后点刷新</td>
+          </tr>
+          <tr>
+            <td>命令超过 60 秒</td>
+            <td>超时任务 <code>terminate()</code> 子进程 → <code>FetchError.timeout</code></td>
+            <td>保留旧数字，显示“查询超时，请检查网络后重试”</td>
+          </tr>
+          <tr>
+            <td>退出码非 0，但输出了不完整的 JSON</td>
+            <td>先尝试用 stdout 建快照；建不出来才读 <code>error.message</code> 报错</td>
+            <td>能解析就继续用；否则显示“查询失败：…”</td>
+          </tr>
+          <tr>
+            <td>账号没有生效中的 Token Plan</td>
+            <td>individual / team 都不是已订阅状态，旧结构也不匹配 → <code>notSubscribed</code></td>
+            <td>提示没有找到生效中的 Token Plan</td>
+          </tr>
+          <tr>
+            <td>没有已用百分比字段</td>
+            <td><code>SnapshotBuilder</code> 抛 <code>FetchError.parse</code>，不做猜测</td>
+            <td>显示“数据解析失败：…”；旧快照仍在就继续展示</td>
+          </tr>
+          <tr>
+            <td>通知未授权，或权限状态刚变化</td>
+            <td><code>isAuthorized</code> 为 false 时不更新 <code>lastNotifiedLevel</code></td>
+            <td>右下角显示「开启通知」；授权后下一次评估会补发</td>
+          </tr>
+          <tr>
+            <td>刷新失败，但已有上一次成功的数据</td>
+            <td>只写 <code>errorMessage</code>，<code>snapshot</code> 保持不变</td>
+            <td>旧数字 + 橙色错误条；标题仍是旧的 <code>TP 23%</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tbl-note">说明：刷新结果不落盘，所以重启 App 之后若第一次刷新失败，会看到 <code>TP !</code>，而不是上次的数字。</p>
+  </section>
+
+  <section class="section wrap" id="decisions" aria-labelledby="decisions-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">04</div>
+      <div>
+        <p class="kicker">设计取舍</p>
+        <h2 id="decisions-title">六个决定，以及它们换来了什么、付出了什么</h2>
+        <p class="section-lede">架构不是“越全越好”，而是把复杂度放在真正需要的地方。</p>
+      </div>
+    </header>
+
+    <div class="decisions">
+      <article class="decision">
+        <div class="no">01</div>
+        <div>
+          <h3>复用 CLI，而不是直连 HTTP</h3>
+          <p>OAuth 设备码流程、Keychain 存储、请求参数都在 qianwen CLI 里，App 只读它的 stdout，不保存凭据。代价是依赖本机 CLI 的可用性和输出结构；CLI 升级改字段时，解析要跟着改。</p>
+        </div>
+      </article>
+      <article class="decision">
+        <div class="no">02</div>
+        <div>
+          <h3>数据源用 subscription status</h3>
+          <p>实测 CLI 1.13.0 对个人版 Essential 的 <code>usage summary</code> 仍返回 <code>token_plan.subscribed = false</code>；<code>subscription tokenplan status</code> 的 <code>individual.monthlyCredits</code> 才有真实的 22.7% 和重置时间。</p>
+        </div>
+      </article>
+      <article class="decision">
+        <div class="no">03</div>
+        <div>
+          <h3>10 分钟轮询，而不是长连接</h3>
+          <p>额度是低频变化的数据，10 分钟粒度足够；打开面板时再加一次最多 60 秒节流的补刷。没有 WebSocket，没有常驻后台服务，也没有推送通道。</p>
+        </div>
+      </article>
+      <article class="decision">
+        <div class="no">04</div>
+        <div>
+          <h3>通知权限交给用户显式点开</h3>
+          <p>后台 launchd 启动时直接弹授权请求并不稳，提示可能被系统收起。现在 <code>setup()</code> 只查询状态，面板里的「开启通知」会在 App 激活后再请求；授权成功才允许发送。</p>
+        </div>
+      </article>
+      <article class="decision">
+        <div class="no">05</div>
+        <div>
+          <h3>绕开 SwiftPM，直接调用 swiftc</h3>
+          <p>这台机器上 CommandLineTools 编译 SwiftPM 的 manifest 时出现 PackageDescription 链接错误，所以 <code>build.sh</code> 直接 <code>swiftc -O</code>。少一个工具层，也少一个依赖；代价是没有 Xcode 的预览、调试器和自动签名。</p>
+        </div>
+      </article>
+      <article class="decision">
+        <div class="no">06</div>
+        <div>
+          <h3>只做菜单栏，不做桌面 Widget</h3>
+          <p>用量是 glanceable 数据，菜单栏常驻且实现轻。桌面 Widget 需要宿主 App 加 WidgetKit 扩展、App Group 和完整 Xcode，当前收益不值得这份复杂度；以后要做，可以复用同一份快照。</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section wrap" id="build" aria-labelledby="build-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">05</div>
+      <div>
+        <p class="kicker">构建与发布</p>
+        <h2 id="build-title">没有 Xcode 工程，四个脚本步骤完成编译到常驻</h2>
+        <p class="section-lede">Swift 源码和资源进，运行中的菜单栏 App 出。中间没有 .xcodeproj、没有 Package.swift、没有第三方包。</p>
+      </div>
+    </header>
+
+    <figure class="diagram-panel">
+      <div class="diagram-scroll">
+        <svg class="arch" viewBox="0 0 1200 160" role="img" aria-labelledby="build-svg-title build-svg-desc">
+          <title id="build-svg-title">构建与安装流水线</title>
+          <desc id="build-svg-desc">build.sh 调用 swiftc 编译源码并组装 app，install.sh 复制到应用程序目录并写入 LaunchAgent，最后 launchd 启动 App。</desc>
+          <g class="edges">
+            <g class="edge is-active" data-from="b1" data-to="b2">
+              <path class="line" d="M238 76 H292"></path>
+            </g>
+            <g class="edge is-active" data-from="b2" data-to="b3">
+              <path class="line" d="M562 76 H604"></path>
+            </g>
+            <g class="edge is-active" data-from="b3" data-to="b4">
+              <path class="line" d="M894 76 H936"></path>
+            </g>
+          </g>
+          <g class="nodes">
+            <g class="node" data-node="b1" tabindex="-1" role="img" aria-label="源码与资源">
+              <rect class="body" x="24" y="34" width="214" height="84" rx="12"></rect>
+              <text class="node-title" x="44" y="64" style="font-size: 15px">Sources + Resources</text>
+              <text class="node-sub" x="44" y="88">8 个 .swift 文件</text>
+              <text class="node-sub" x="44" y="106">Info.plist · AppIcon.icns</text>
+            </g>
+            <g class="node" data-node="b2" tabindex="-1" role="img" aria-label="build.sh 编译打包">
+              <rect class="body" x="300" y="34" width="262" height="84" rx="12"></rect>
+              <text class="node-title" x="320" y="64" style="font-size: 15px">scripts/build.sh</text>
+              <text class="node-sub" x="320" y="88">swiftc -O · macOS SDK · 三个框架</text>
+              <text class="node-sub" x="320" y="106">组装 .app → ad-hoc 签名</text>
+            </g>
+            <g class="node" data-node="b3" tabindex="-1" role="img" aria-label="install.sh 安装与注册 LaunchAgent">
+              <rect class="body" x="612" y="34" width="282" height="84" rx="12"></rect>
+              <text class="node-title" x="632" y="64" style="font-size: 15px">scripts/install.sh</text>
+              <text class="node-sub" x="632" y="88">ditto → ~/Applications/TokenPlanBar.app</text>
+              <text class="node-sub" x="632" y="106">写 LaunchAgent · lsregister · bootstrap</text>
+            </g>
+            <g class="node" data-node="b4" tabindex="-1" role="img" aria-label="运行中的 App">
+              <rect class="body" x="944" y="34" width="232" height="84" rx="12"></rect>
+              <text class="node-title" x="964" y="64" style="font-size: 15px">运行中的 App</text>
+              <text class="node-sub" x="964" y="88">launchd 托管 · 菜单栏常驻</text>
+              <text class="node-sub" x="964" y="106">面板可切换「登录时启动」</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <figcaption><span>图 2 · 从源码到常驻。升级只需重跑 <code>install.sh</code>；卸载用 <code>uninstall.sh</code>。</span></figcaption>
+    </figure>
+
+    <div class="build-note">
+      <p><strong>不用 Xcode 为什么可行：</strong>Xcode 只是 IDE；真正用到的 <code>swiftc</code>、macOS SDK 和 SwiftUI / AppKit / UserNotifications 框架都由 CommandLineTools 提供。<code>.app</code> 的目录结构、Info.plist、图标和签名，脚本里手动补齐即可。</p>
+      <p><strong>代价与边界：</strong>ad-hoc 签名（<code>codesign --sign -</code>）只适合本机自用，分发给别人需要 Developer ID 与公证；没有断点调试器和可视化预览，所以界面排版用 <code>ImageRenderer</code> 离屏渲染核对，并保留 <code>--dump-snapshot</code> 与 <code>--notification-status</code> 两个无界面调试入口。</p>
+    </div>
+    <p class="read-order"><strong>想读源码：</strong><code>main.swift</code> → <code>App.swift</code> → <code>UsageStore.swift</code> → <code>Models.swift</code> → <code>QianwenCLI.swift</code>；通知和自启分别看 <code>Notifications.swift</code>、<code>LaunchAgent.swift</code>。</p>
+  </section>
+
+  <section class="section wrap" id="files" aria-labelledby="files-title">
+    <header class="section-head">
+      <div class="section-index" aria-hidden="true">06</div>
+      <div>
+        <p class="kicker">文件地图</p>
+        <h2 id="files-title">八个 Swift 文件，各管一件事</h2>
+        <p class="section-lede">行数对应当前仓库版本（2026-12-26）。没有大框架，也没有为了分层而分层。</p>
+      </div>
+    </header>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th class="col-mid">文件</th><th class="col-narrow">行数</th><th>主要职责</th><th>关键入口</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>main.swift</code></td>
+            <td>41</td>
+            <td>入口分流：正常启动 App，或进入调试模式</td>
+            <td><code>TokenPlanApp.main()</code>、<code>--dump-snapshot</code>、<code>--notification-status</code></td>
+          </tr>
+          <tr>
+            <td><code>App.swift</code></td>
+            <td>25</td>
+            <td>SwiftUI App、MenuBarExtra 场景、AppDelegate 启动状态机</td>
+            <td><code>TokenPlanApp.body</code></td>
+          </tr>
+          <tr>
+            <td><code>UsagePopoverView.swift</code></td>
+            <td>229</td>
+            <td>面板布局与交互：进度条、数据行、刷新 / 退出 / 自启开关 / 通知入口</td>
+            <td><code>UsagePopoverView</code></td>
+          </tr>
+          <tr>
+            <td><code>UsageStore.swift</code></td>
+            <td>180</td>
+            <td>状态、轮询、刷新、错误处理、通知门限、自启开关</td>
+            <td><code>start()</code>、<code>refresh()</code>、<code>load()</code></td>
+          </tr>
+          <tr>
+            <td><code>Models.swift</code></td>
+            <td>338</td>
+            <td>快照模型、错误文案、JSON 解析（individual / team / 旧结构）、日期格式化</td>
+            <td><code>SnapshotBuilder.build</code></td>
+          </tr>
+          <tr>
+            <td><code>QianwenCLI.swift</code></td>
+            <td>162</td>
+            <td>定位 qianwen、启动子进程、超时、退出码到错误的映射</td>
+            <td><code>QianwenCLI.locate()</code>、<code>run(_:timeout:)</code></td>
+          </tr>
+          <tr>
+            <td><code>Notifications.swift</code></td>
+            <td>116</td>
+            <td>通知权限查询与申请、两档提醒的投递</td>
+            <td><code>NotificationManager</code></td>
+          </tr>
+          <tr>
+            <td><code>LaunchAgent.swift</code></td>
+            <td>39</td>
+            <td>读写登录自启 plist</td>
+            <td><code>LaunchAgent.setEnabled(_:)</code></td>
+          </tr>
+          <tr>
+            <td><code>scripts/build.sh</code></td>
+            <td>29</td>
+            <td>swiftc 编译、组装 .app、拷贝图标、ad-hoc 签名</td>
+            <td>命令行构建</td>
+          </tr>
+          <tr>
+            <td><code>scripts/install.sh</code></td>
+            <td>—</td>
+            <td>安装到 ~/Applications、写 LaunchAgent、注册并启动</td>
+            <td><code>./scripts/install.sh</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tbl-note">合计约 1130 行 Swift（不含脚本、图标生成和预览工具）。源码位于仓库根目录。</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <p>TokenPlanBar · 代码架构与流程</p>
+    <p>对应当前仓库 · 2026-12-26 · 单文件 HTML，无外部依赖</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var DETAILS = {
+    ui: {
+      label: "MenuBarExtra + UsagePopoverView",
+      title: "MenuBarExtra + UsagePopoverView",
+      desc: "唯一面向用户的窗口。菜单栏文案来自 store.menuBarTitle；点开后展示面板。SwiftUI 的 @StateObject 让 store 的变化自动触发重绘。",
+      file: "Sources/TokenPlanBar/App.swift · UsagePopoverView.swift",
+      points: [
+        "菜单栏显示 TP 加四舍五入的整数百分比，例如 TP 23%",
+        "面板显示 22.7%、进度条、剩余、额度重置、套餐到期、自动续费、登录时启动、退出",
+        "onAppear 调 refreshIfStale()：距上次尝试超过 60 秒才真正请求",
+        "入口在 App.swift，布局与交互在 UsagePopoverView.swift"
+      ]
+    },
+    store: {
+      label: "UsageStore",
+      title: "状态、调度与容错都在这里",
+      desc: "App 里唯一的可变状态容器，也是所有副作用的协调者：刷新、通知门限、开机自启开关都经过它。",
+      file: "Sources/TokenPlanBar/UsageStore.swift",
+      points: [
+        "@MainActor ObservableObject 单例，@Published 属性驱动界面",
+        "start() 做首次刷新并启动 10 分钟循环；refresh() 负责单次刷新",
+        "isRefreshing 保证同一时间只有一个刷新任务",
+        "失败只写 errorMessage，不清空已有 snapshot",
+        "evaluateNotificationsIfNeeded() 映射 0 / 80 / 95 三档，并读写 lastNotifiedLevel"
+      ]
+    },
+    cli: {
+      label: "QianwenCLI",
+      title: "QianwenCLI：找到它，跑它，等它",
+      desc: "不直接用 URLSession 访问千问，而是把取数委托给本机已登录的 qianwen CLI。",
+      file: "Sources/TokenPlanBar/QianwenCLI.swift",
+      points: [
+        "locate()：QIANWEN_CLI → PATH → Homebrew / 常见目录 → nvm / volta / asdf / mise / fnm",
+        "run(_:timeout:)：Process 启动子进程，stdout 和 stderr 用两个管道并发读取",
+        "超时则 terminate() 并返回 timeout 错误；退出码 2 映射成 notLoggedIn",
+        "launchd 给的精简 PATH 里没有 /opt/homebrew/bin，所以常见路径内置在代码里"
+      ]
+    },
+    parser: {
+      label: "SnapshotBuilder",
+      title: "SnapshotBuilder：把 CLI 的 JSON 变成 UI 的模型",
+      desc: "按 individual → team → 旧顶层结构的优先级解析，避免被某一种套餐的结构绑死。",
+      file: "Sources/TokenPlanBar/Models.swift",
+      points: [
+        "个人版读 monthlyCredits 的 usedPct、remainingPct、resetTime；缺失时退回 tiers",
+        "套餐到期日取 individual.period.end，自动续费取 individual.autoRenew.enabled",
+        "日期用 ISO8601 解析后格式化为 2027年1月12日 09:13；纯日期到期日显示为 yyyy年M月d日",
+        "团队版的 nextCycleFlushTime 只在自动续费开启时才当作重置日"
+      ]
+    },
+    external: {
+      label: "qianwen CLI（外部进程）",
+      title: "qianwen CLI：真正拿着凭据说话的人",
+      desc: "App 的取数上游。它负责 OAuth 会话与网络请求，TokenPlanBar 不接触凭据。",
+      file: "外部进程（qianwen 1.13.0），不在仓库内",
+      points: [
+        "只执行 subscription tokenplan status --format json 这一条命令",
+        "OAuth 会话由 CLI 保存在 Keychain；App 不读 Keychain、不抓控制台 Cookie",
+        "实测 CLI 1.13.0：usage summary 对个人版 Token Plan 仍返回 subscribed=false，不能作为数据源",
+        "CLI 输出结构变了，需要同步更新 SnapshotBuilder"
+      ]
+    },
+    notifications: {
+      label: "NotificationManager",
+      title: "NotificationManager：两档门限，一条只发一次",
+      desc: "把“要不要提醒”和“系统让不让提醒”拆开：UsageStore 决定档位，NotificationManager 只处理授权与投递。",
+      file: "Sources/TokenPlanBar/Notifications.swift",
+      points: [
+        "UNUserNotificationCenter；应用在前台时也显示 banner 和声音",
+        "达到 80% / 95% 且档位高于 lastNotifiedLevel、且已授权，才发送并写回档位",
+        "未授权时不写档位，面板显示「开启通知」；授权后下一次评估会补发",
+        "额度回落到更低档位时把 lastNotifiedLevel 重置，下个周期可以再次提醒"
+      ]
+    },
+    launchagent: {
+      label: "LaunchAgent",
+      title: "LaunchAgent：登录后自动出现",
+      desc: "开机自启不是 App 内常驻的帮助进程，而是一个普通的用户级 LaunchAgent plist。",
+      file: "Sources/TokenPlanBar/LaunchAgent.swift · scripts/install.sh",
+      points: [
+        "安装脚本写入 ~/Library/LaunchAgents/com.lixx.TokenPlanBar.plist，RunAtLoad=true",
+        "ProgramArguments 直接指向 .app 内的可执行文件，launchd 负责启动与托管",
+        "面板开关等于写或删这个 plist，下次登录生效；正在运行的实例不会被结束",
+        "点「退出」只是 terminate，plist 还在，下次登录还会启动"
+      ]
+    },
+    defaults: {
+      label: "UserDefaults",
+      title: "UserDefaults：唯一落盘的业务状态",
+      desc: "刷新结果不缓存到磁盘：每次启动先用 TP … 占位，再被实时数据替换。持久化的只有通知去重。",
+      file: "Sources/TokenPlanBar/UsageStore.swift",
+      points: [
+        "键 lastNotifiedLevel 保存已提醒档位（0 / 80 / 95）",
+        "重启 App 不会对同一档位重复提醒",
+        "额度回落时 UsageStore 主动把它写回更低档位",
+        "启动时的 TP … 与错误时的 TP ! 都是无快照时的占位标题"
+      ]
+    }
+  };
+
+  var arch = document.getElementById("arch");
+  var nodes = Array.prototype.slice.call(arch.querySelectorAll(".node[data-node]"));
+  var edges = Array.prototype.slice.call(arch.querySelectorAll(".edge[data-from]"));
+  var detail = document.getElementById("node-detail");
+  var detailLabel = detail.querySelector("[data-detail-label]");
+  var detailTitle = detail.querySelector("[data-detail-title]");
+  var detailDesc = detail.querySelector("[data-detail-desc]");
+  var detailFile = detail.querySelector("[data-detail-file]");
+  var detailPoints = detail.querySelector("[data-detail-points]");
+
+  function selectNode(id, updateHash) {
+    if (!DETAILS[id]) id = "store";
+    var related = {};
+    related[id] = true;
+    edges.forEach(function (edge) {
+      var from = edge.getAttribute("data-from");
+      var to = edge.getAttribute("data-to");
+      var active = (from === id || to === id);
+      edge.classList.toggle("is-active", active);
+      edge.classList.toggle("is-dim", !active);
+      if (active) { related[from] = true; related[to] = true; }
+    });
+    nodes.forEach(function (node) {
+      var nid = node.getAttribute("data-node");
+      node.classList.toggle("is-active", nid === id);
+      node.classList.toggle("is-related", nid !== id && !!related[nid]);
+      node.setAttribute("aria-pressed", nid === id ? "true" : "false");
+    });
+    arch.classList.add("is-focused");
+
+    var data = DETAILS[id];
+    detailLabel.textContent = data.label;
+    detailTitle.textContent = data.title;
+    detailDesc.textContent = data.desc;
+    detailFile.textContent = data.file;
+    detailPoints.innerHTML = "";
+    data.points.forEach(function (point) {
+      var li = document.createElement("li");
+      li.textContent = point;
+      detailPoints.appendChild(li);
+    });
+
+    if (updateHash) {
+      try {
+        history.replaceState(null, "", "#node=" + id);
+      } catch (error) {
+        /* file:// in some browsers restricts history; selection still works */
+      }
+    }
+  }
+
+  function hashNode() {
+    var match = String(location.hash || "").match(/node=([a-z]+)/);
+    return match ? match[1] : "store";
+  }
+
+  nodes.forEach(function (node) {
+    var id = node.getAttribute("data-node");
+    node.addEventListener("click", function () { selectNode(id, true); });
+    node.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectNode(id, true);
+      }
+    });
+    node.addEventListener("mouseenter", function () {
+      nodes.forEach(function (other) {
+        if (other !== node && !other.classList.contains("is-active")) {
+          other.classList.add("is-related");
+        }
+      });
+    });
+    node.addEventListener("mouseleave", function () {
+      var activeId = null;
+      nodes.forEach(function (other) {
+        if (other.classList.contains("is-active")) { activeId = other.getAttribute("data-node"); }
+      });
+      if (activeId) { selectNode(activeId, false); }
+    });
+  });
+
+  window.addEventListener("hashchange", function () {
+    var id = hashNode();
+    if (DETAILS[id]) selectNode(id, false);
+  });
+
+  selectNode(hashNode(), false);
+})();
+</script>
+</body>
+</html>
